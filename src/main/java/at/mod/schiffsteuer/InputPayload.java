@@ -1,0 +1,27 @@
+package at.mod.schiffsteuer;
+
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+
+public record InputPayload(int keys) implements CustomPacketPayload {
+    static final int FORWARD = 1, BACK = 2, LEFT = 4, RIGHT = 8, UP = 16, DOWN = 32, BOOST = 64;
+    static final Type<InputPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Mod_.ID, "input"));
+    static final StreamCodec<RegistryFriendlyByteBuf, InputPayload> CODEC =
+            StreamCodec.composite(ByteBufCodecs.VAR_INT, InputPayload::keys, InputPayload::new);
+
+    @Override
+    public Type<InputPayload> type() {
+        return TYPE;
+    }
+
+    static void handle(InputPayload msg, IPayloadContext ctx) {
+        ctx.enqueueWork(() -> {
+            ConsoleEntity console = ConsoleEntity.PILOTS.get(ctx.player().getUUID());
+            if (console != null && console.getLevel() == ctx.player().level()) console.input(msg.keys());
+        });
+    }
+}
