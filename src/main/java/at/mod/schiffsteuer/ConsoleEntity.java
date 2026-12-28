@@ -21,7 +21,9 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
     static final Map<UUID, ConsoleEntity> PILOTS = new HashMap<>();
     private UUID pilot;
     private ServerPlayer pilotPlayer;
+    static final int FLY = 0, HOVER = 1, OFF = 2;
     private boolean holding; // Schwebemodus, bleibt auch nach dem Aussteigen an
+    private boolean off;     // Antrieb aus: Schiff faellt
     private int keys, throttle, packets;
     private long lastInput;
     private double speedNow, heightNow;
@@ -41,16 +43,15 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         PILOTS.put(player.getUUID(), this);
         pilot = player.getUUID();
         pilotPlayer = player;
-        holding = true;
-        setChanged();
+        off = false;
         lastInput = level.getGameTime();
-        PacketDistributor.sendToPlayer(player, new StatePayload(true, 0, (int) heightNow));
+        PacketDistributor.sendToPlayer(player, new StatePayload(true, 0, (int) heightNow, mode()));
     }
 
     void stop() {
         if (pilot != null) {
             PILOTS.remove(pilot, this);
-            PacketDistributor.sendToPlayer(pilotPlayer, new StatePayload(false, 0, 0));
+            PacketDistributor.sendToPlayer(pilotPlayer, new StatePayload(false, 0, 0, FLY));
         }
         pilot = null;
         pilotPlayer = null;
@@ -58,9 +59,14 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         throttle = 0;
     }
 
-    void release() {
-        stop();
-        holding = false;
+    private int mode() {
+        return holding ? HOVER : off ? OFF : FLY;
+    }
+
+    /** H: Schweben an, nochmal H: Antrieb aus. */
+    void toggleHover() {
+        off = holding;
+        holding = !holding;
         setChanged();
     }
 
@@ -68,8 +74,16 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         keys = newKeys;
         throttle = Math.max(-25, Math.min(100, newThrottle));
         lastInput = level.getGameTime();
+        // Gas geben beendet Schweben bzw. startet den Antrieb wieder
+        if (throttle != 0) {
+            if (holding) setChanged();
+            holding = false;
+            off = false;
+        } else if (off && (keys & (InputPayload.UP | InputPayload.DOWN)) != 0) {
+            off = false;
+        }
         if (++packets % 4 == 0) {
-            PacketDistributor.sendToPlayer(pilotPlayer, new StatePayload(true, (int) Math.round(speedNow), (int) heightNow));
+            PacketDistributor.sendToPlayer(pilotPlayer, new StatePayload(true, (int) Math.round(speedNow), (int) heightNow, mode()));
         }
     }
 
@@ -96,7 +110,8 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
             return;
         }
         if (pilot != null && level.getGameTime() - lastInput > 40) stop();
-        if (!holding) return;
+        // Geflogen wird mit Pilot (ausser Antrieb aus), ohne Pilot nur im Schwebemodus
+        if (!holding && (pilot == null || off)) return;
 
         var rot = ship.logicalPose().orientation();
         Direction f = getBlockState().getValue(ConsoleBlock.FACING);
@@ -116,7 +131,18 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
 
         // Schiff gerade halten und mit A/D drehen
         Vector3d up = rot.transform(new Vector3d(0, 1, 0));
-        Vector3d spin = up.cross(0, 1, 0, new Vector3d()).mul(2);
+        // Kurvenlage und Nase hoch/runter, damit man das Fliegen sieht
+        Vector3d heading = rot.transform(new Vector3d(f.getStepX(), 0, f.getStepZ()));
+        heading.y = 0;
+        heading.normalize();
+        Vector3d right = heading.cross(0, 1, 0, new Vector3d());
+        double roll = axis(InputPayload.LEFT, InputPayload.RIGHT) * (0.1 + 0.15 * Math.abs(throttle) / 100.0);
+        double pitch = axis(InputPayload.UP, InputPayload.DOWN) * 0.15;
+        Vector3d wanted = new Vector3d(0, 1, 0)
+                .sub(right.mul(roll))
+                .sub(heading.mul(pitch))
+                .normalize();
+        Vector3d spin = up.cross(wanted, new Vector3d()).mul(2);
         spin.y += axis(InputPayload.LEFT, InputPayload.RIGHT) * 0.9;
         Vector3d dw = spin.sub(handle.getAngularVelocity(new Vector3d())).mul(Math.min(1, 6 * dt));
 

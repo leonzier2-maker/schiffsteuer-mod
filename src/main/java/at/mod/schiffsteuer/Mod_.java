@@ -1,13 +1,14 @@
 package at.mod.schiffsteuer;
 
 import net.minecraft.core.registries.Registries;
-import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -28,6 +29,13 @@ public class Mod_ {
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<EngineEntity>> ENGINE_BE = TYPES.register("triebwerk",
             () -> BlockEntityType.Builder.of(EngineEntity::new, ENGINE.get()).build(null));
 
+    static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
+    static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
+            .title(Component.literal("Schiffsteuer"))
+            .icon(() -> new ItemStack(CONSOLE.get()))
+            .displayItems((params, out) -> out.accept(CONSOLE.get()))
+            .build());
+
     static BlockBehaviour.Properties props() {
         return BlockBehaviour.Properties.of().strength(2.0f).sound(SoundType.METAL);
     }
@@ -41,11 +49,6 @@ public class Mod_ {
         bus.addListener((RegisterPayloadHandlersEvent e) -> e.registrar("1")
                 .playToServer(InputPayload.TYPE, InputPayload.CODEC, InputPayload::handle)
                 .playToClient(StatePayload.TYPE, StatePayload.CODEC, StatePayload::handle));
-        bus.addListener((BuildCreativeModeTabContentsEvent e) -> {
-            if (e.getTabKey() == CreativeModeTabs.REDSTONE_BLOCKS) {
-                e.accept(CONSOLE.get());
-                e.accept(ENGINE.get());
-            }
-        });
+        TABS.register(bus);
     }
 }

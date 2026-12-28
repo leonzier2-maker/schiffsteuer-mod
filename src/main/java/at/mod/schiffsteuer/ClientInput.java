@@ -16,6 +16,7 @@ import org.lwjgl.glfw.GLFW;
 @EventBusSubscriber(modid = Mod_.ID, value = Dist.CLIENT)
 public class ClientInput {
     private static int throttle;
+    private static boolean hWasDown;
 
     private static boolean flying() {
         return StatePayload.current.active() && Minecraft.getInstance().player != null;
@@ -24,7 +25,7 @@ public class ClientInput {
     @SubscribeEvent
     static void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) StatePayload.current = new StatePayload(false, 0, 0);
+        if (mc.player == null) StatePayload.current = new StatePayload(false, 0, 0, 0);
         if (!flying()) {
             throttle = 0;
             return;
@@ -37,11 +38,18 @@ public class ClientInput {
             if (mc.options.keyLeft.isDown()) k |= InputPayload.LEFT;
             if (mc.options.keyRight.isDown()) k |= InputPayload.RIGHT;
             if (mc.options.keyJump.isDown()) k |= InputPayload.UP;
-            if (InputConstants.isKeyDown(w, GLFW.GLFW_KEY_V)) k |= InputPayload.DOWN;
-            if (InputConstants.isKeyDown(w, GLFW.GLFW_KEY_H)) throttle = 0;
-            // Shift = aussteigen, das Schiff bleibt in der Luft stehen
-            if (mc.options.keyShift.isDown()) {
-                StatePayload.current = new StatePayload(false, 0, 0);
+            if (mc.options.keyShift.isDown()) k |= InputPayload.DOWN;
+            boolean h = InputConstants.isKeyDown(w, GLFW.GLFW_KEY_H);
+            if (h && !hWasDown) {
+                k |= InputPayload.HOVER;
+                throttle = 0;
+            }
+            hWasDown = h;
+            // F = aussteigen (Offhand-Tausch wird dabei unterdrueckt)
+            boolean f = InputConstants.isKeyDown(w, GLFW.GLFW_KEY_F);
+            while (mc.options.keySwapOffhand.consumeClick()) { }
+            if (f) {
+                StatePayload.current = new StatePayload(false, 0, 0, 0);
                 PacketDistributor.sendToServer(new InputPayload(InputPayload.EXIT, 0));
                 return;
             }
@@ -79,8 +87,8 @@ public class ClientInput {
         g.drawString(font, s.speed() + " Blöcke/s", x + 120, y + 6, 0xFFFFFFFF);
         g.fill(x + 8, y + 19, x + 192, y + 27, 0xFF3A4450);
         g.fill(x + 8, y + 19, x + 8 + Math.abs(throttle) * 184 / 100, y + 27, throttle < 0 ? 0xFFE08A3C : 0xFF27C4A8);
-        g.drawString(font, throttle == 0 ? "H  SCHWEBEN" : "Flug", x + 8, y + 32, 0xFFB79CFF);
+        g.drawString(font, s.mode() == 1 ? "SCHWEBEN (H)" : s.mode() == 2 ? "ANTRIEB AUS (H)" : "Flug (H)", x + 8, y + 32, 0xFFB79CFF);
         g.drawString(font, "Höhe " + s.height(), x + 120, y + 32, 0xFFFFFFFF);
-        g.drawString(font, "Shift: aussteigen", x + 8, y + 44, 0xFF9AA5B1);
+        g.drawString(font, "F: aussteigen", x + 8, y + 44, 0xFF9AA5B1);
     }
 }
