@@ -21,7 +21,7 @@ public class Mod_ {
     static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
     static final DeferredRegister<BlockEntityType<?>> TYPES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, ID);
 
-    static final DeferredBlock<ConsoleBlock> CONSOLE = BLOCKS.registerBlock("steuerpult", ConsoleBlock::new, props());
+    static final DeferredBlock<ConsoleBlock> CONSOLE = BLOCKS.registerBlock("steuerpult", ConsoleBlock::new, props().noOcclusion());
     static final DeferredBlock<EngineBlock> ENGINE = BLOCKS.registerBlock("triebwerk", EngineBlock::new, props());
 
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ConsoleEntity>> CONSOLE_BE = TYPES.register("steuerpult",
