@@ -34,7 +34,8 @@ public class ClientInput {
         if (mc.screen == null) {
             long w = mc.getWindow().getWindow();
             if (mc.options.keyUp.isDown()) throttle = Math.min(100, throttle + 2);
-            if (mc.options.keyDown.isDown()) throttle = Math.max(-25, throttle - 2);
+            // Bremsen: schnell bis 0, erst danach langsam rueckwaerts
+            if (mc.options.keyDown.isDown()) throttle = throttle > 0 ? Math.max(0, throttle - 6) : Math.max(-25, throttle - 1);
             if (mc.options.keyLeft.isDown()) k |= InputPayload.LEFT;
             if (mc.options.keyRight.isDown()) k |= InputPayload.RIGHT;
             if (mc.options.keyJump.isDown()) k |= InputPayload.UP;
@@ -42,7 +43,6 @@ public class ClientInput {
             boolean h = InputConstants.isKeyDown(w, GLFW.GLFW_KEY_H);
             if (h && !hWasDown) {
                 k |= InputPayload.HOVER;
-                throttle = 0;
             }
             hWasDown = h;
             // F = aussteigen (Offhand-Tausch wird dabei unterdrueckt)
@@ -87,7 +87,7 @@ public class ClientInput {
         g.drawString(font, s.speed() + " Blöcke/s", x + 120, y + 6, 0xFFFFFFFF);
         g.fill(x + 8, y + 19, x + 192, y + 27, 0xFF3A4450);
         g.fill(x + 8, y + 19, x + 8 + Math.abs(throttle) * 184 / 100, y + 27, throttle < 0 ? 0xFFE08A3C : 0xFF27C4A8);
-        g.drawString(font, s.mode() == 1 ? "SCHWEBEN (H)" : s.mode() == 2 ? "ANTRIEB AUS (H)" : "Flug (H)", x + 8, y + 32, 0xFFB79CFF);
+        g.drawString(font, s.mode() == 1 ? "H Schweben: AN" : "H Schweben: AUS", x + 8, y + 32, 0xFFB79CFF);
         g.drawString(font, "Höhe " + s.height(), x + 120, y + 32, 0xFFFFFFFF);
         g.drawString(font, "F: aussteigen", x + 8, y + 44, 0xFF9AA5B1);
     }

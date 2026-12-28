@@ -21,9 +21,8 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
     static final Map<UUID, ConsoleEntity> PILOTS = new HashMap<>();
     private UUID pilot;
     private ServerPlayer pilotPlayer;
-    static final int FLY = 0, HOVER = 1, OFF = 2;
+    static final int FLY = 0, HOVER = 1;
     private boolean holding; // Schwebemodus, bleibt auch nach dem Aussteigen an
-    private boolean off;     // Antrieb aus: Schiff faellt
     private int keys, throttle, packets;
     private long lastInput;
     private double speedNow, heightNow;
@@ -43,7 +42,6 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         PILOTS.put(player.getUUID(), this);
         pilot = player.getUUID();
         pilotPlayer = player;
-        off = false;
         lastInput = level.getGameTime();
         PacketDistributor.sendToPlayer(player, new StatePayload(true, 0, (int) heightNow, mode()));
     }
@@ -60,12 +58,11 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
     }
 
     private int mode() {
-        return holding ? HOVER : off ? OFF : FLY;
+        return holding ? HOVER : FLY;
     }
 
-    /** H: Schweben an, nochmal H: Antrieb aus. */
+    /** H: Schwebemodus an oder aus. */
     void toggleHover() {
-        off = holding;
         holding = !holding;
         setChanged();
     }
@@ -74,14 +71,6 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         keys = newKeys;
         throttle = Math.max(-25, Math.min(100, newThrottle));
         lastInput = level.getGameTime();
-        // Gas geben beendet Schweben bzw. startet den Antrieb wieder
-        if (throttle != 0) {
-            if (holding) setChanged();
-            holding = false;
-            off = false;
-        } else if (off && (keys & (InputPayload.UP | InputPayload.DOWN)) != 0) {
-            off = false;
-        }
         if (++packets % 4 == 0) {
             PacketDistributor.sendToPlayer(pilotPlayer, new StatePayload(true, (int) Math.round(speedNow), (int) heightNow, mode()));
         }
@@ -89,6 +78,14 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
 
     private int axis(int plus, int minus) {
         return ((keys & plus) != 0 ? 1 : 0) - ((keys & minus) != 0 ? 1 : 0);
+    }
+
+    private boolean tooFar(ServerSubLevel ship) {
+        // Sitzende koennen in Schiffs-Koordinaten stehen, deshalb beide Abstaende pruefen
+        Vector3d local = new Vector3d(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5);
+        Vector3d world = ship.logicalPose().transformPosition(new Vector3d(local));
+        Vector3d p = new Vector3d(pilotPlayer.getX(), pilotPlayer.getY(), pilotPlayer.getZ());
+        return Math.min(p.distance(local), p.distance(world)) > 6;
     }
 
     @Override
@@ -110,8 +107,15 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
             return;
         }
         if (pilot != null && level.getGameTime() - lastInput > 40) stop();
-        // Geflogen wird mit Pilot (ausser Antrieb aus), ohne Pilot nur im Schwebemodus
-        if (!holding && (pilot == null || off)) return;
+        // Zu weit weg vom Pult: Pilot fliegt raus, das Schiff bleibt stehen
+        if (pilot != null && tooFar(ship)) {
+            stop();
+            holding = true;
+            setChanged();
+        }
+        // Antrieb laeuft im Schwebemodus immer, sonst nur solange der Pilot lenkt
+        boolean thrust = pilot != null && (throttle != 0 || (keys & (InputPayload.UP | InputPayload.DOWN)) != 0);
+        if (!holding && !thrust) return;
 
         var rot = ship.logicalPose().orientation();
         Direction f = getBlockState().getValue(ConsoleBlock.FACING);
@@ -126,7 +130,9 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         Vector3d target = forward.mul(throttle * 0.4); // 100 % = 40 Bloecke pro Sekunde
         target.y = axis(InputPayload.UP, InputPayload.DOWN) * 8;
 
-        Vector3d dv = target.sub(velocity).mul(Math.min(1, 3 * dt));
+        // Bremsen greift deutlich staerker als Beschleunigen
+        double braking = Math.hypot(target.x, target.z) < Math.hypot(velocity.x, velocity.z) ? 9 : 3;
+        Vector3d dv = target.sub(velocity).mul(Math.min(1, braking * dt), Math.min(1, 6 * dt), Math.min(1, braking * dt));
         dv.y += 11 * dt; // Schwerkraft ausgleichen
 
         // Schiff gerade halten und mit A/D drehen
