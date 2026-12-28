@@ -3,6 +3,7 @@ package at.mod.schiffsteuer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -41,11 +42,13 @@ public class ConsoleBlock extends Block implements EntityBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-        if (!level.isClientSide && level.getBlockEntity(pos) instanceof ConsoleEntity console) {
-            boolean on = console.toggle(player);
-            player.displayClientMessage(Component.literal(on
-                    ? "Steuerung AN: WASD, Leertaste hoch, V runter, R Boost"
-                    : "Steuerung AUS"), true);
+        if (player instanceof ServerPlayer sp && level.getBlockEntity(pos) instanceof ConsoleEntity console) {
+            if (player.isShiftKeyDown()) {
+                console.release();
+                player.displayClientMessage(Component.literal("Schweben AUS"), true);
+            } else {
+                console.toggle(sp);
+            }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

@@ -39,7 +39,8 @@ public class Mod_ {
         ITEMS.register(bus);
         TYPES.register(bus);
         bus.addListener((RegisterPayloadHandlersEvent e) -> e.registrar("1")
-                .playToServer(InputPayload.TYPE, InputPayload.CODEC, InputPayload::handle));
+                .playToServer(InputPayload.TYPE, InputPayload.CODEC, InputPayload::handle)
+                .playToClient(StatePayload.TYPE, StatePayload.CODEC, StatePayload::handle));
         bus.addListener((BuildCreativeModeTabContentsEvent e) -> {
             if (e.getTabKey() == CreativeModeTabs.REDSTONE_BLOCKS) {
                 e.accept(CONSOLE.get());
