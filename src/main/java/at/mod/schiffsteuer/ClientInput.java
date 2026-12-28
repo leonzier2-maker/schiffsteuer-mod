@@ -16,7 +16,8 @@ import org.lwjgl.glfw.GLFW;
 @EventBusSubscriber(modid = Mod_.ID, value = Dist.CLIENT)
 public class ClientInput {
     private static int throttle;
-    private static boolean hWasDown;
+    private static boolean hWasDown, jWasDown;
+    private static int brakeHold;
 
     private static boolean flying() {
         return StatePayload.current.active() && Minecraft.getInstance().player != null;
@@ -25,7 +26,7 @@ public class ClientInput {
     @SubscribeEvent
     static void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) StatePayload.current = new StatePayload(false, 0, 0, 0);
+        if (mc.player == null) StatePayload.current = new StatePayload(false, 0, 0, 0, 0);
         if (!flying()) {
             throttle = 0;
             return;
@@ -34,8 +35,19 @@ public class ClientInput {
         if (mc.screen == null) {
             long w = mc.getWindow().getWindow();
             if (mc.options.keyUp.isDown()) throttle = Math.min(100, throttle + 2);
-            // Bremsen: schnell bis 0, erst danach langsam rueckwaerts
-            if (mc.options.keyDown.isDown()) throttle = throttle > 0 ? Math.max(0, throttle - 6) : Math.max(-25, throttle - 1);
+            // Bremsen bis 0, rueckwaerts erst nach 2 Sekunden Halten bei 0
+            if (mc.options.keyDown.isDown()) {
+                if (throttle > 0) throttle = Math.max(0, throttle - 6);
+                else if (throttle < 0 || ++brakeHold > 40) throttle = Math.max(-25, throttle - 1);
+            } else {
+                brakeHold = 0;
+            }
+            boolean j = InputConstants.isKeyDown(w, GLFW.GLFW_KEY_J);
+            if (j && !jWasDown && StatePayload.current.jump() == 0) {
+                throttle = 0;
+                mc.setScreen(new JumpScreen());
+            }
+            jWasDown = j;
             if (mc.options.keyLeft.isDown()) k |= InputPayload.LEFT;
             if (mc.options.keyRight.isDown()) k |= InputPayload.RIGHT;
             if (mc.options.keyJump.isDown()) k |= InputPayload.UP;
@@ -49,7 +61,7 @@ public class ClientInput {
             boolean f = InputConstants.isKeyDown(w, GLFW.GLFW_KEY_F);
             while (mc.options.keySwapOffhand.consumeClick()) { }
             if (f) {
-                StatePayload.current = new StatePayload(false, 0, 0, 0);
+                StatePayload.current = new StatePayload(false, 0, 0, 0, 0);
                 PacketDistributor.sendToServer(new InputPayload(InputPayload.EXIT, 0));
                 return;
             }
@@ -81,6 +93,17 @@ public class ClientInput {
         var font = Minecraft.getInstance().font;
         GuiGraphics g = event.getGuiGraphics();
         StatePayload s = StatePayload.current;
+        if (s.jump() > 0) {
+            throttle = 0;
+            Tunnel.draw(g);
+            g.drawCenteredString(font, "HYPERRAUM  -  noch " + (s.jump() + 19) / 20 + " s",
+                    g.guiWidth() / 2, g.guiHeight() - 40, 0xFFFFFFFF);
+            return;
+        }
+        if (s.jump() < 0) {
+            throttle = 0;
+            g.drawCenteredString(font, "SPRUNG IN " + (-s.jump() + 19) / 20, g.guiWidth() / 2, g.guiHeight() / 3, 0xFF5FF0DD);
+        }
         int x = g.guiWidth() / 2 - 100, y = g.guiHeight() - 110;
         g.fill(x, y, x + 200, y + 56, 0xB0101820);
         g.drawString(font, "SCHUB " + throttle + " %", x + 8, y + 6, 0xFFFFFFFF);
@@ -89,6 +112,6 @@ public class ClientInput {
         g.fill(x + 8, y + 19, x + 8 + Math.abs(throttle) * 184 / 100, y + 27, throttle < 0 ? 0xFFE08A3C : 0xFF27C4A8);
         g.drawString(font, s.mode() == 1 ? "H Schweben: AN" : "H Schweben: AUS", x + 8, y + 32, 0xFFB79CFF);
         g.drawString(font, "Höhe " + s.height(), x + 120, y + 32, 0xFFFFFFFF);
-        g.drawString(font, "F: aussteigen", x + 8, y + 44, 0xFF9AA5B1);
+        g.drawString(font, "F: aussteigen   J: Hyperraum", x + 8, y + 44, 0xFF9AA5B1);
     }
 }

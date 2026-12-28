@@ -1,4 +1,5 @@
 {
  "block.schiffsteuer.steuerpult": "Control Console",
- "block.schiffsteuer.triebwerk": "Engine"
+ "block.schiffsteuer.triebwerk": "Engine",
+ "block.schiffsteuer.hyperantrieb": "Hyperdrive"
 }
