@@ -1,5 +1,11 @@
 {
  "block.schiffsteuer.steuerpult": "Steuerpult",
  "block.schiffsteuer.triebwerk": "Triebwerk",
- "block.schiffsteuer.hyperantrieb": "Hyperantrieb"
+ "block.schiffsteuer.hyperantrieb": "Hyperantrieb",
+ "block.schiffsteuer.blaster": "Blaster",
+ "block.schiffsteuer.navcomputer": "Navcomputer",
+ "block.schiffsteuer.schild": "Schildgenerator",
+ "block.schiffsteuer.tank": "Treibstofftank",
+ "block.schiffsteuer.stuetze": "Landestütze",
+ "block.schiffsteuer.bein": "Stützenbein"
 }

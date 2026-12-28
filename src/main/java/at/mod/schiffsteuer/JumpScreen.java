@@ -20,6 +20,10 @@ public class JumpScreen extends Screen {
         z = box(height / 2, "Z", (int) minecraft.player.getZ());
         addRenderableWidget(Button.builder(Component.literal("SPRINGEN"), b -> jump())
                 .bounds(width / 2 - 60, height / 2 + 30, 120, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("ZUM WEGPUNKT"), b -> {
+            PacketDistributor.sendToServer(new JumpPayload(Integer.MIN_VALUE, 0));
+            onClose();
+        }).bounds(width / 2 - 60, height / 2 + 54, 120, 20).build());
     }
 
     private EditBox box(int y, String name, int value) {

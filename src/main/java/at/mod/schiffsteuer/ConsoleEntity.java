@@ -6,6 +6,9 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -13,6 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 import java.util.HashMap;
@@ -31,6 +35,12 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
     private int countdown, travel, grace; // Hyperraum
     private int jumpX, jumpZ;
     private Vector3d destination;
+    private Quaterniond base;            // Lage beim Einschalten der Maussteuerung
+    private Vector3d baseForward, baseRight;
+    private double aimYaw, aimPitch, aimRoll;
+    private Vector3d portal, portalRight; // Loch vor dem Schiff
+    private double portalRadius;
+    private double holdY = Double.NaN;  // Hoehe, die gehalten wird
     private ServerSubLevel lastShip;
     private double speedNow, heightNow;
 
@@ -73,9 +83,62 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
             return;
         }
         if (countdown > 0 || travel > 0) return;
+        if (x == Integer.MIN_VALUE) {
+            var point = ShipModule.find(ship, Mod_.NAV.get()).stream()
+                    .map(ShipModule::selectedWaypoint).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            if (point == null) {
+                pilotPlayer.displayClientMessage(Component.literal("Kein Navcomputer mit Wegpunkt am Schiff!"), true);
+                return;
+            }
+            x = point.getInt("x");
+            z = point.getInt("z");
+        }
+        var here = ship.logicalPose().position();
+        int need = (int) Math.min(8000, Math.max(250, Math.hypot(x - here.x(), z - here.z())));
+        if (!pilotPlayer.isCreative() && ShipModule.fuel(ship) < need) {
+            pilotPlayer.displayClientMessage(Component.literal("Zu wenig Treibstoff: " + need + " mB Lava im Tank noetig"), true);
+            return;
+        }
+        if (!pilotPlayer.isCreative()) ShipModule.burn(ship, need);
         jumpX = Math.max(-29_000_000, Math.min(29_000_000, x));
         jumpZ = Math.max(-29_000_000, Math.min(29_000_000, z));
         countdown = 60;
+        openPortal(ship);
+    }
+
+    private void openPortal(ServerSubLevel ship) {
+        Direction f = getBlockState().getValue(ConsoleBlock.FACING);
+        Vector3d ahead = ship.logicalPose().orientation().transform(new Vector3d(f.getStepX(), 0, f.getStepZ()));
+        ahead.y = 0;
+        ahead.normalize();
+        var box = ship.boundingBox();
+        double size = Math.max(box.maxX() - box.minX(), box.maxZ() - box.minZ());
+        portalRadius = Math.max(4, Math.min(20, size / 2 + 2));
+        portalRight = ahead.cross(0, 1, 0, new Vector3d());
+        portal = new Vector3d((box.minX() + box.maxX()) / 2, (box.minY() + box.maxY()) / 2, (box.minZ() + box.maxZ()) / 2)
+                .add(ahead.mul(size / 2 + 22));
+    }
+
+    /** Ringe aus Licht, die sich oeffnen. */
+    private void drawPortal() {
+        if (!(level instanceof ServerLevel server) || countdown % 3 != 0) return;
+        double open = Math.min(1, (60 - countdown) / 30.0);
+        double spin = countdown * 0.12;
+        ring(server, ParticleTypes.END_ROD, portalRadius * open, spin, 48);
+        ring(server, ParticleTypes.SOUL_FIRE_FLAME, portalRadius * open * 1.18, -spin, 56);
+        ring(server, ParticleTypes.SOUL_FIRE_FLAME, portalRadius * open * 0.75, spin * 2, 32);
+        ring(server, ParticleTypes.SQUID_INK, portalRadius * open * 0.35, -spin, 16);
+    }
+
+    private void ring(ServerLevel server, SimpleParticleType type, double r, double spin, int points) {
+        for (int i = 0; i < points; i++) {
+            double a = spin + i * Math.PI * 2 / points;
+            server.sendParticles(pilotPlayer, type, true,
+                    portal.x + portalRight.x * Math.cos(a) * r,
+                    portal.y + Math.sin(a) * r,
+                    portal.z + portalRight.z * Math.cos(a) * r,
+                    1, 0, 0, 0, 0);
+        }
     }
 
     /** Spielt Countdown und Flugzeit ab und sucht am Ende einen freien Platz. */
@@ -85,6 +148,7 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         if (grace > 0) grace--;
         if (pilot == null) return;
         if (countdown > 0) {
+            drawPortal();
             if (--countdown == 0) {
                 var pos = ship.logicalPose().position();
                 double dist = Math.hypot(jumpX - pos.x(), jumpZ - pos.z());
@@ -122,9 +186,14 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         Vector3d p = new Vector3d(pilotPlayer.getX(), pilotPlayer.getY(), pilotPlayer.getZ());
         // Sitzende wandern von selbst mit, Stehende werden mitversetzt
         boolean standing = p.distance(world) < p.distance(local);
+        var b = ship.boundingBox();
+        var crew = level.getEntities(pilotPlayer, new net.minecraft.world.phys.AABB(
+                b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY() + 2, b.maxZ()), e -> !e.isPassenger());
         handle.teleport(destination, ship.logicalPose().orientation());
+        for (var e : crew) e.teleportTo(e.getX() + delta.x, e.getY() + delta.y + 0.2, e.getZ() + delta.z);
         if (standing) pilotPlayer.teleportTo(p.x + delta.x, p.y + delta.y + 0.2, p.z + delta.z);
         destination = null;
+        holdY = Double.NaN;
         holding = true;
         grace = 100;
         lastInput = level.getGameTime() + 200;
@@ -141,10 +210,21 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         setChanged();
     }
 
+    void mouse(int x, int y) {
+        aimYaw -= Math.max(-400, Math.min(400, x)) * 0.003;
+        aimPitch -= Math.max(-400, Math.min(400, y)) * 0.003;
+    }
+
     void input(int newKeys, int newThrottle) {
         keys = newKeys;
         throttle = Math.max(-25, Math.min(100, newThrottle));
         lastInput = level.getGameTime();
+        if ((keys & InputPayload.FIRE) != 0 && lastShip != null) {
+            BlasterEntity.FIRE.put(lastShip, new BlasterEntity.Trigger(level.getGameTime(), pilot));
+        }
+        if ((keys & InputPayload.GEAR) != 0 && lastShip != null) {
+            for (ShipModule m : ShipModule.find(lastShip, Mod_.GEAR.get())) GearBlock.toggle(level, m.getBlockPos());
+        }
         if (++packets % 4 == 0) {
             PacketDistributor.sendToPlayer(pilotPlayer, new StatePayload(true, (int) Math.round(speedNow), (int) heightNow, mode(), countdown > 0 ? -countdown : travel));
         }
@@ -152,6 +232,45 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
 
     private int axis(int plus, int minus) {
         return ((keys & plus) != 0 ? 1 : 0) - ((keys & minus) != 0 ? 1 : 0);
+    }
+
+    private void flyByMouse(ServerSubLevel ship, RigidBodyHandle handle, double dt, Vector3d level3d, Vector3d velocity) {
+        Direction f = getBlockState().getValue(ConsoleBlock.FACING);
+        Vector3d local = new Vector3d(f.getStepX(), 0, f.getStepZ());
+        var rot = ship.logicalPose().orientation();
+        if (base == null) {
+            Vector3d ahead = rot.transform(new Vector3d(local));
+            ahead.y = 0;
+            ahead.normalize();
+            base = new Quaterniond().rotationTo(local, ahead); // waagrecht starten
+            baseForward = ahead;
+            baseRight = ahead.cross(0, 1, 0, new Vector3d());
+            aimYaw = aimPitch = aimRoll = 0;
+        }
+        aimYaw += turn * 1.2 * dt;
+        aimRoll += (((keys & InputPayload.ROLL_RIGHT) != 0 ? 1 : 0) - ((keys & InputPayload.ROLL_LEFT) != 0 ? 1 : 0)) * 2.2 * dt;
+
+        Quaterniond wanted = new Quaterniond().rotationY(aimYaw)
+                .mul(new Quaterniond().rotationAxis(aimPitch, baseRight.x, baseRight.y, baseRight.z))
+                .mul(new Quaterniond().rotationAxis(aimRoll, baseForward.x, baseForward.y, baseForward.z))
+                .mul(base);
+
+        // Gas wirkt in Richtung der Nase, Leertaste/Shift zusaetzlich senkrecht
+        if (throttle != 0) {
+            double speed = Math.hypot(level3d.x, level3d.z) * Math.signum(throttle);
+            Vector3d nose = wanted.transform(new Vector3d(local)).mul(speed);
+            nose.y += lift * 8;
+            holdY = heightNow;
+            level3d.set(nose);
+        }
+        Vector3d dv = level3d.sub(velocity, new Vector3d()).mul(Math.min(1, 4 * dt));
+        dv.y += 11 * dt;
+
+        Quaterniond error = wanted.mul(new Quaterniond(rot).conjugate(), new Quaterniond());
+        double sign = error.w < 0 ? -1 : 1;
+        Vector3d spin = new Vector3d(error.x, error.y, error.z).mul(6 * sign);
+        Vector3d dw = spin.sub(handle.getAngularVelocity(new Vector3d())).mul(Math.min(1, 6 * dt));
+        handle.addLinearAndAngularVelocity(dv, dw);
     }
 
     private boolean tooFar(ServerSubLevel ship) {
@@ -194,7 +313,10 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         }
         // Antrieb laeuft im Schwebemodus immer, sonst nur solange der Pilot lenkt
         boolean thrust = pilot != null && (throttle != 0 || (keys & (InputPayload.UP | InputPayload.DOWN)) != 0);
-        if (!holding && !thrust && !jumping) return;
+        if (!holding && !thrust && !jumping) {
+            holdY = Double.NaN;
+            return;
+        }
 
         var rot = ship.logicalPose().orientation();
         Direction f = getBlockState().getValue(ConsoleBlock.FACING);
@@ -209,8 +331,29 @@ public class ConsoleEntity extends BlockEntity implements BlockEntitySubLevelAct
         turn += ((jumping ? 0 : axis(InputPayload.LEFT, InputPayload.RIGHT)) - turn) * Math.min(1, 4 * dt);
         lift += ((jumping ? 0 : axis(InputPayload.UP, InputPayload.DOWN)) - lift) * Math.min(1, 5 * dt);
 
-        Vector3d target = forward.mul(jumping ? 0 : throttle * 0.4); // 100 % = 40 Bloecke pro Sekunde
-        target.y = lift * 8;
+        int engines = EngineEntity.count(ship, level.getGameTime());
+        boolean fueled = pilotPlayer != null && (pilotPlayer.isCreative() || ShipModule.fuel(ship) > 0);
+        double top = fueled ? Math.min(72, 40 + 8 * engines) : 40;
+        if (fueled && !pilotPlayer.isCreative() && throttle != 0 && engines > 0 && level.random.nextInt(60) == 0) {
+            ShipModule.burn(ship, engines * 10);
+        }
+        double run = countdown > 0 && countdown <= 30 ? 40 : 0;
+        Vector3d target = forward.mul(jumping ? run : throttle / 100.0 * top);
+        if (throttle > 0 || run > 0) EngineEntity.THRUST.put(ship, level.getGameTime());
+        // Ohne Hoch/Runter wird die Hoehe aktiv gehalten, damit nichts wegdriftet
+        boolean steering = !jumping && axis(InputPayload.UP, InputPayload.DOWN) != 0;
+        if (steering || Math.abs(lift) > 0.05 || Double.isNaN(holdY)) {
+            holdY = heightNow;
+            target.y = lift * 8;
+        } else {
+            target.y = Math.max(-6, Math.min(6, (holdY - heightNow) * 1.5));
+        }
+
+        if (pilot != null && !jumping && (keys & InputPayload.MOUSE) != 0) {
+            flyByMouse(ship, handle, dt, target, velocity);
+            return;
+        }
+        base = null;
 
         // Bremsen greift deutlich staerker als Beschleunigen
         double braking = Math.hypot(target.x, target.z) < Math.hypot(velocity.x, velocity.z) ? 9 : 3;

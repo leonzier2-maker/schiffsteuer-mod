@@ -1,5 +1,11 @@
 {
  "block.schiffsteuer.steuerpult": "Control Console",
  "block.schiffsteuer.triebwerk": "Engine",
- "block.schiffsteuer.hyperantrieb": "Hyperdrive"
+ "block.schiffsteuer.hyperantrieb": "Hyperdrive",
+ "block.schiffsteuer.blaster": "Blaster",
+ "block.schiffsteuer.navcomputer": "Nav Computer",
+ "block.schiffsteuer.schild": "Shield Generator",
+ "block.schiffsteuer.tank": "Fuel Tank",
+ "block.schiffsteuer.stuetze": "Landing Gear",
+ "block.schiffsteuer.bein": "Gear Leg"
 }

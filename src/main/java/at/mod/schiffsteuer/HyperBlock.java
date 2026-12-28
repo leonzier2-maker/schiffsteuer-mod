@@ -35,7 +35,7 @@ public class HyperBlock extends Block implements EntityBlock {
     @Override
     protected VoxelShape getShape(BlockState s, BlockGetter level, BlockPos pos, CollisionContext ctx) {
         return switch (s.getValue(FACING)) {
-            case UP -> Block.box(4, 0, 4, 12, 6, 12);
+            case UP -> Block.box(3, 0, 3, 13, 12, 13);
             case DOWN -> Block.box(4, 10, 4, 12, 16, 12);
             case NORTH -> Block.box(4, 4, 10, 12, 12, 16);
             case SOUTH -> Block.box(4, 4, 0, 12, 12, 6);

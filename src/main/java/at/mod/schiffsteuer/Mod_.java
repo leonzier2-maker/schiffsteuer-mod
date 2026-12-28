@@ -22,11 +22,21 @@ public class Mod_ {
     static final DeferredRegister<BlockEntityType<?>> TYPES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, ID);
 
     static final DeferredBlock<ConsoleBlock> CONSOLE = BLOCKS.registerBlock("steuerpult", ConsoleBlock::new, props().noOcclusion());
-    static final DeferredBlock<EngineBlock> ENGINE = BLOCKS.registerBlock("triebwerk", EngineBlock::new, props());
+    static final DeferredBlock<EngineBlock> ENGINE = BLOCKS.registerBlock("triebwerk", EngineBlock::new, props().noOcclusion());
 
     static final DeferredBlock<HyperBlock> HYPER = BLOCKS.registerBlock("hyperantrieb", HyperBlock::new, props().noOcclusion());
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<HyperEntity>> HYPER_BE = TYPES.register("hyperantrieb",
             () -> BlockEntityType.Builder.of(HyperEntity::new, HYPER.get()).build(null));
+    static final DeferredBlock<BlasterBlock> BLASTER = BLOCKS.registerBlock("blaster", BlasterBlock::new, props().noOcclusion());
+    static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BlasterEntity>> BLASTER_BE = TYPES.register("blaster",
+            () -> BlockEntityType.Builder.of(BlasterEntity::new, BLASTER.get()).build(null));
+    static final DeferredBlock<ModuleBlock> NAV = BLOCKS.registerBlock("navcomputer", ModuleBlock::new, props().noOcclusion());
+    static final DeferredBlock<ModuleBlock> SHIELD = BLOCKS.registerBlock("schild", ModuleBlock::new, props().noOcclusion());
+    static final DeferredBlock<ModuleBlock> TANK = BLOCKS.registerBlock("tank", ModuleBlock::new, props().noOcclusion());
+    static final DeferredBlock<GearBlock> GEAR = BLOCKS.registerBlock("stuetze", GearBlock::new, props().noOcclusion());
+    static final DeferredBlock<GearBlock.Leg> LEG = BLOCKS.registerBlock("bein", GearBlock.Leg::new, props().noOcclusion().noLootTable());
+    static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ShipModule>> MODULE_BE = TYPES.register("modul",
+            () -> BlockEntityType.Builder.of(ShipModule::new, NAV.get(), SHIELD.get(), TANK.get(), GEAR.get()).build(null));
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ConsoleEntity>> CONSOLE_BE = TYPES.register("steuerpult",
             () -> BlockEntityType.Builder.of(ConsoleEntity::new, CONSOLE.get()).build(null));
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<EngineEntity>> ENGINE_BE = TYPES.register("triebwerk",
@@ -36,7 +46,7 @@ public class Mod_ {
     static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
             .title(Component.literal("Schiffsteuer"))
             .icon(() -> new ItemStack(CONSOLE.get()))
-            .displayItems((params, out) -> { out.accept(CONSOLE.get()); out.accept(HYPER.get()); })
+            .displayItems((params, out) -> { out.accept(CONSOLE.get()); out.accept(HYPER.get()); out.accept(ENGINE.get()); out.accept(BLASTER.get()); out.accept(NAV.get()); out.accept(SHIELD.get()); out.accept(TANK.get()); out.accept(GEAR.get()); })
             .build());
 
     static BlockBehaviour.Properties props() {
@@ -47,6 +57,14 @@ public class Mod_ {
         ITEMS.registerSimpleBlockItem(CONSOLE);
         ITEMS.registerSimpleBlockItem(ENGINE);
         ITEMS.registerSimpleBlockItem(HYPER);
+        ITEMS.registerSimpleBlockItem(BLASTER);
+        ITEMS.registerSimpleBlockItem(NAV);
+        ITEMS.registerSimpleBlockItem(SHIELD);
+        ITEMS.registerSimpleBlockItem(TANK);
+        ITEMS.registerSimpleBlockItem(GEAR);
+        bus.addListener((net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent e) -> e.registerBlockEntity(
+                net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK, MODULE_BE.get(),
+                (be, side) -> be.getBlockState().is(TANK.get()) ? be.tank : null));
         BLOCKS.register(bus);
         ITEMS.register(bus);
         TYPES.register(bus);

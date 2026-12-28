@@ -16,8 +16,10 @@ import org.lwjgl.glfw.GLFW;
 @EventBusSubscriber(modid = Mod_.ID, value = Dist.CLIENT)
 public class ClientInput {
     private static int throttle;
-    private static boolean hWasDown, jWasDown;
-    private static int brakeHold;
+    private static boolean hWasDown, jWasDown, mWasDown, gWasDown, mouseMode;
+    private static double lastX, lastY;
+    private static int brakeHold, lastJump;
+    private static long flashAt = -10_000;
 
     private static boolean flying() {
         return StatePayload.current.active() && Minecraft.getInstance().player != null;
@@ -29,11 +31,28 @@ public class ClientInput {
         if (mc.player == null) StatePayload.current = new StatePayload(false, 0, 0, 0, 0);
         if (!flying()) {
             throttle = 0;
+            mouseMode = false;
             return;
         }
-        int k = 0;
+        int k = 0, mx = 0, my = 0;
+        double[] cx = new double[1], cy = new double[1];
+        GLFW.glfwGetCursorPos(mc.getWindow().getWindow(), cx, cy);
         if (mc.screen == null) {
             long w = mc.getWindow().getWindow();
+            if (mc.options.keyAttack.isDown()) k |= InputPayload.FIRE;
+            boolean gear = InputConstants.isKeyDown(w, GLFW.GLFW_KEY_G);
+            if (gear && !gWasDown) k |= InputPayload.GEAR;
+            gWasDown = gear;
+            boolean m = InputConstants.isKeyDown(w, GLFW.GLFW_KEY_M);
+            if (m && !mWasDown) mouseMode = !mouseMode;
+            mWasDown = m;
+            if (mouseMode) {
+                k |= InputPayload.MOUSE;
+                mx = (int) (cx[0] - lastX);
+                my = (int) (cy[0] - lastY);
+                if (InputConstants.isKeyDown(w, GLFW.GLFW_KEY_Q)) k |= InputPayload.ROLL_LEFT;
+                if (InputConstants.isKeyDown(w, GLFW.GLFW_KEY_E)) k |= InputPayload.ROLL_RIGHT;
+            }
             if (mc.options.keyUp.isDown()) throttle = Math.min(100, throttle + 2);
             // Bremsen bis 0, rueckwaerts erst nach 2 Sekunden Halten bei 0
             if (mc.options.keyDown.isDown()) {
@@ -59,14 +78,36 @@ public class ClientInput {
             hWasDown = h;
             // F = aussteigen (Offhand-Tausch wird dabei unterdrueckt)
             boolean f = InputConstants.isKeyDown(w, GLFW.GLFW_KEY_F);
-            while (mc.options.keySwapOffhand.consumeClick()) { }
             if (f) {
                 StatePayload.current = new StatePayload(false, 0, 0, 0, 0);
-                PacketDistributor.sendToServer(new InputPayload(InputPayload.EXIT, 0));
+                PacketDistributor.sendToServer(new InputPayload(InputPayload.EXIT, 0, 0, 0));
                 return;
             }
         }
-        PacketDistributor.sendToServer(new InputPayload(k, throttle));
+        lastX = cx[0];
+        lastY = cy[0];
+        PacketDistributor.sendToServer(new InputPayload(k, throttle, mx, my));
+    }
+
+    /** Tasten abfangen, bevor Minecraft sie benutzt (F, Q, E). */
+    @SubscribeEvent
+    static void beforeTick(ClientTickEvent.Pre event) {
+        if (!flying()) return;
+        var o = Minecraft.getInstance().options;
+        while (o.keySwapOffhand.consumeClick()) { }
+        if (mouseMode) {
+            while (o.keyDrop.consumeClick()) { }
+            while (o.keyInventory.consumeClick()) { }
+        }
+    }
+
+    /** Beim Fliegen schiesst Linksklick, statt Bloecke abzubauen. */
+    @SubscribeEvent
+    static void noMining(InputEvent.InteractionKeyMappingTriggered event) {
+        if (flying() && event.isAttack()) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
+        }
     }
 
     @SubscribeEvent
@@ -93,17 +134,22 @@ public class ClientInput {
         var font = Minecraft.getInstance().font;
         GuiGraphics g = event.getGuiGraphics();
         StatePayload s = StatePayload.current;
+        // Blitz beim Eintritt in den Hyperraum und beim Austritt
+        if ((s.jump() > 0) != (lastJump > 0)) flashAt = net.minecraft.Util.getMillis();
+        lastJump = s.jump();
         if (s.jump() > 0) {
             throttle = 0;
             Tunnel.draw(g);
             g.drawCenteredString(font, "HYPERRAUM  -  noch " + (s.jump() + 19) / 20 + " s",
                     g.guiWidth() / 2, g.guiHeight() - 40, 0xFFFFFFFF);
+            Tunnel.flash(g, flashAt);
             return;
         }
         if (s.jump() < 0) {
             throttle = 0;
             g.drawCenteredString(font, "SPRUNG IN " + (-s.jump() + 19) / 20, g.guiWidth() / 2, g.guiHeight() / 3, 0xFF5FF0DD);
         }
+        Tunnel.flash(g, flashAt);
         int x = g.guiWidth() / 2 - 100, y = g.guiHeight() - 110;
         g.fill(x, y, x + 200, y + 56, 0xB0101820);
         g.drawString(font, "SCHUB " + throttle + " %", x + 8, y + 6, 0xFFFFFFFF);
@@ -112,6 +158,6 @@ public class ClientInput {
         g.fill(x + 8, y + 19, x + 8 + Math.abs(throttle) * 184 / 100, y + 27, throttle < 0 ? 0xFFE08A3C : 0xFF27C4A8);
         g.drawString(font, s.mode() == 1 ? "H Schweben: AN" : "H Schweben: AUS", x + 8, y + 32, 0xFFB79CFF);
         g.drawString(font, "Höhe " + s.height(), x + 120, y + 32, 0xFFFFFFFF);
-        g.drawString(font, "F: aussteigen   J: Hyperraum", x + 8, y + 44, 0xFF9AA5B1);
+        g.drawString(font, mouseMode ? "M: Maus AN  Q/E rollen  F raus" : "F: raus  J: Hyperraum  M: Maus", x + 8, y + 44, 0xFF9AA5B1);
     }
 }
